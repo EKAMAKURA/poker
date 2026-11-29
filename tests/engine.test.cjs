@@ -305,3 +305,21 @@ test('乱数で多数のハンド: チップ保存・異常なし・手番は休
   }
   assert.ok(handsPlayed > 500, 'ハンド数 ' + handsPlayed);
 });
+
+test('終わったハンドに、次の配札より後の時刻で書かれた back は無視（次のハンドの経過を書き換えない）', () => {
+  const h = deal(['As Ad', 'Kc Kd', '2c 7d'], '3h 8s 9c Jd 4h', 10000);
+  h.acts.push({ p: 'pb', k: 'to', f: 'pa', t: 70000 }, { p: 'pb', k: 'f', t: 71000 }); // A 休み
+  const h2 = deal(['As Ad', 'Kc Kd', '2c 7d'], '3h 8s 9c Jd 4h', 80000);
+  h2.acts.push({ p: 'pb', k: 'c', t: 81000 }, { p: 'pc', k: 'c', t: 82000 }); // BB の A（休み）は自動チェック→フロップ
+  const before = E.replay(meta(3), [h, h2]);
+  assert.equal(before.hand.street, 1);
+  h.acts.push({ p: 'pa', k: 'back', t: 85000 }); // 次の配札（80000）より後に、前のハンドへ書かれた
+  const after = E.replay(meta(3), [h, h2]);
+  assert.equal(after.hand.street, 1, '経過は変わらない');
+  assert.equal(after.away[0], true, '戻れていない（もう一度押してもらう）');
+  h.acts.pop();
+  h.acts.push({ p: 'pa', k: 'back', t: 75000 }); // 次の配札より前なら効く
+  const ok = E.replay(meta(3), [h, h2]);
+  assert.equal(ok.away[0], false);
+  assert.equal(ok.hand.street, 0, 'A は休みでないので自分で行動する');
+});

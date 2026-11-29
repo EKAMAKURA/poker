@@ -183,11 +183,17 @@
       while (!H.done && H.toAct >= 0 && away[H.toAct] && guard++ < 1000) autoMove(H, H.toAct);
     }
 
-    function step(H, a) {
+    /** nextDealT: 次のハンドの配札の時刻（無ければ Infinity） */
+    function step(H, a, nextDealT) {
       if (!a || typeof a !== 'object') return;
       const ps = seatOf(a.p);
-      // back は記録のどこにあっても、その位置から効く（手番の時計は動かさない）
-      if (a.k === 'back') { if (ps >= 0) away[ps] = false; return; }
+      // back は記録の位置から効く（手番の時計は動かさない）。ただし終わったハンドに、次の配札より後の時刻で
+      // 書かれた back（次のハンドが届く前に押した）は無視する。効かせると次のハンドの経過が書き換わるため
+      if (a.k === 'back') {
+        if (H.done && typeof a.t === 'number' && a.t >= nextDealT) return;
+        if (ps >= 0) away[ps] = false;
+        return;
+      }
       if (H.done) return; // ハンドが終わった後の記録は back 以外すべて無視
       autoAway(H);
       if (H.done) return;
@@ -255,7 +261,8 @@
       if (!validDeal(rec.cards, n)) { stopped = 'bad'; break; }
       hand = startHand(h, rec);
       button = hand.button;
-      for (const a of rec.acts || []) step(hand, a);
+      const nextT = hands[h + 1] && typeof hands[h + 1].t === 'number' ? hands[h + 1].t : Infinity;
+      for (const a of rec.acts || []) step(hand, a, nextT);
       autoAway(hand);
       if (!hand.done) break;
       for (let i = 0; i < n; i++) if (stacks[i] === 0 && bustAt[i] < 0 && hand.inHand[i]) { bustAt[i] = h; bustFrom[i] = hand.startStacks[i]; }

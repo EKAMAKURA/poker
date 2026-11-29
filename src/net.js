@@ -67,7 +67,10 @@
         meta: {
           '.write': '!data.exists()',
           '.validate': "newData.hasChildren(['players','names','chips','every','limit','button0','ver','createdAt']) && newData.child('players/1').exists() && !newData.child('players/5').exists() && " +
-            oneOf('chips', CHIPS) + ' && ' + oneOf('every', EVERY) + ' && ' + oneOf('limit', LIMIT) + " && newData.child('button0').isNumber() && newData.child('ver').isNumber()",
+            oneOf('chips', CHIPS) + ' && ' + oneOf('every', EVERY) + ' && ' + oneOf('limit', LIMIT) +
+            " && newData.child('button0').isNumber() && newData.child('button0').val() >= 0 && newData.child('button0').val() < 5 && newData.child('ver').isNumber() && newData.child('createdAt').val() === now" +
+            " && newData.child('players/0').isString() && newData.child('players/1').isString() && (!newData.child('players/2').exists() || newData.child('players/2').isString())" +
+            " && (!newData.child('players/3').exists() || newData.child('players/3').isString()) && (!newData.child('players/4').exists() || newData.child('players/4').isString())",
         },
         hands: { $h: {
           deal: {
@@ -80,8 +83,10 @@
               " && (newData.child('k').val() !== 'r' || newData.child('v').isNumber()) && (newData.child('k').val() !== 'to' || newData.child('f').isString())",
           } },
         } },
-        ended: { '.write': '!data.exists() && ' + cur, '.validate': "newData.hasChildren(['by','t']) && newData.child('t').val() === now" },
+        ended: { '.write': '!data.exists() && ' + cur, '.validate': "newData.hasChildren(['by','t']) && newData.child('t').val() === now && newData.child('by').isString()" },
+        $other: { '.validate': false },
       } },
+      $other: { '.validate': false },
     };
   }
 
@@ -133,7 +138,7 @@
     const m = raw.meta;
     const meta = {
       players: asArray(m.players).filter(Boolean), names: m.names || {}, icons: m.icons || {},
-      chips: m.chips, every: m.every, limit: m.limit, button0: m.button0, ver: m.ver, createdAt: m.createdAt,
+      chips: m.chips, every: m.every, limit: m.limit, button0: Number.isInteger(m.button0) && m.button0 >= 0 ? m.button0 : 0, ver: m.ver, createdAt: m.createdAt,
     };
     const hands = seq(raw.hands, 'h').map((hh) => ({ deal: hh.deal || null, acts: seq(hh.a, 'a') }));
     // deal の無いハンド（ありえないが）以降は切る
@@ -262,13 +267,17 @@
       catch (e) { return ignoreDenied(e); }
     },
     /** 戻り値: tid（自分が始めた）/ false（先に始められた） */
-    async start(db, tree, online, settings, key, pid) {
+    async start(db, tree, online, settings, key, pid, now) {
       const n = online.length;
       if (n < 2 || n > 5) throw new Error('2〜5人で遊べます（いま' + n + '人）');
       const st = cleanSettings(settings);
       // 古いテーブル（current 以外）を片付ける
       const cur = tree && tree.current;
-      for (const old of Object.keys((tree && tree.tables) || {})) if (old !== cur) await db.remove('tables/' + old).catch(ignoreDenied);
+      // 他の人が作っている途中のテーブルを消さないよう、60 秒より前に作られたものだけ
+      for (const [old, tv] of Object.entries((tree && tree.tables) || {})) {
+        const made = tv && tv.meta && typeof tv.meta.createdAt === 'number' ? tv.meta.createdAt : 0;
+        if (old !== cur && (now == null || made < now - 60000)) await db.remove('tables/' + old).catch(ignoreDenied);
+      }
       const tid = newId();
       const names = {}, icons = {};
       for (const p of online) { names[p.pid] = p.name; if (p.icon) icons[p.pid] = p.icon; }

@@ -428,11 +428,17 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
       while (!H.done && H.toAct >= 0 && away[H.toAct] && guard++ < 1000) autoMove(H, H.toAct);
     }
 
-    function step(H, a) {
+    /** nextDealT: 次のハンドの配札の時刻（無ければ Infinity） */
+    function step(H, a, nextDealT) {
       if (!a || typeof a !== 'object') return;
       const ps = seatOf(a.p);
-      // back は記録のどこにあっても、その位置から効く（手番の時計は動かさない）
-      if (a.k === 'back') { if (ps >= 0) away[ps] = false; return; }
+      // back は記録の位置から効く（手番の時計は動かさない）。ただし終わったハンドに、次の配札より後の時刻で
+      // 書かれた back（次のハンドが届く前に押した）は無視する。効かせると次のハンドの経過が書き換わるため
+      if (a.k === 'back') {
+        if (H.done && typeof a.t === 'number' && a.t >= nextDealT) return;
+        if (ps >= 0) away[ps] = false;
+        return;
+      }
       if (H.done) return; // ハンドが終わった後の記録は back 以外すべて無視
       autoAway(H);
       if (H.done) return;
@@ -500,7 +506,8 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
       if (!validDeal(rec.cards, n)) { stopped = 'bad'; break; }
       hand = startHand(h, rec);
       button = hand.button;
-      for (const a of rec.acts || []) step(hand, a);
+      const nextT = hands[h + 1] && typeof hands[h + 1].t === 'number' ? hands[h + 1].t : Infinity;
+      for (const a of rec.acts || []) step(hand, a, nextT);
       autoAway(hand);
       if (!hand.done) break;
       for (let i = 0; i < n; i++) if (stacks[i] === 0 && bustAt[i] < 0 && hand.inHand[i]) { bustAt[i] = h; bustFrom[i] = hand.startStacks[i]; }
@@ -631,7 +638,10 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
         meta: {
           '.write': '!data.exists()',
           '.validate': "newData.hasChildren(['players','names','chips','every','limit','button0','ver','createdAt']) && newData.child('players/1').exists() && !newData.child('players/5').exists() && " +
-            oneOf('chips', CHIPS) + ' && ' + oneOf('every', EVERY) + ' && ' + oneOf('limit', LIMIT) + " && newData.child('button0').isNumber() && newData.child('ver').isNumber()",
+            oneOf('chips', CHIPS) + ' && ' + oneOf('every', EVERY) + ' && ' + oneOf('limit', LIMIT) +
+            " && newData.child('button0').isNumber() && newData.child('button0').val() >= 0 && newData.child('button0').val() < 5 && newData.child('ver').isNumber() && newData.child('createdAt').val() === now" +
+            " && newData.child('players/0').isString() && newData.child('players/1').isString() && (!newData.child('players/2').exists() || newData.child('players/2').isString())" +
+            " && (!newData.child('players/3').exists() || newData.child('players/3').isString()) && (!newData.child('players/4').exists() || newData.child('players/4').isString())",
         },
         hands: { $h: {
           deal: {
@@ -644,8 +654,10 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
               " && (newData.child('k').val() !== 'r' || newData.child('v').isNumber()) && (newData.child('k').val() !== 'to' || newData.child('f').isString())",
           } },
         } },
-        ended: { '.write': '!data.exists() && ' + cur, '.validate': "newData.hasChildren(['by','t']) && newData.child('t').val() === now" },
+        ended: { '.write': '!data.exists() && ' + cur, '.validate': "newData.hasChildren(['by','t']) && newData.child('t').val() === now && newData.child('by').isString()" },
+        $other: { '.validate': false },
       } },
+      $other: { '.validate': false },
     };
   }
 
@@ -697,7 +709,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
     const m = raw.meta;
     const meta = {
       players: asArray(m.players).filter(Boolean), names: m.names || {}, icons: m.icons || {},
-      chips: m.chips, every: m.every, limit: m.limit, button0: m.button0, ver: m.ver, createdAt: m.createdAt,
+      chips: m.chips, every: m.every, limit: m.limit, button0: Number.isInteger(m.button0) && m.button0 >= 0 ? m.button0 : 0, ver: m.ver, createdAt: m.createdAt,
     };
     const hands = seq(raw.hands, 'h').map((hh) => ({ deal: hh.deal || null, acts: seq(hh.a, 'a') }));
     // deal の無いハンド（ありえないが）以降は切る
@@ -826,13 +838,17 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
       catch (e) { return ignoreDenied(e); }
     },
     /** 戻り値: tid（自分が始めた）/ false（先に始められた） */
-    async start(db, tree, online, settings, key, pid) {
+    async start(db, tree, online, settings, key, pid, now) {
       const n = online.length;
       if (n < 2 || n > 5) throw new Error('2〜5人で遊べます（いま' + n + '人）');
       const st = cleanSettings(settings);
       // 古いテーブル（current 以外）を片付ける
       const cur = tree && tree.current;
-      for (const old of Object.keys((tree && tree.tables) || {})) if (old !== cur) await db.remove('tables/' + old).catch(ignoreDenied);
+      // 他の人が作っている途中のテーブルを消さないよう、60 秒より前に作られたものだけ
+      for (const [old, tv] of Object.entries((tree && tree.tables) || {})) {
+        const made = tv && tv.meta && typeof tv.meta.createdAt === 'number' ? tv.meta.createdAt : 0;
+        if (old !== cur && (now == null || made < now - 60000)) await db.remove('tables/' + old).catch(ignoreDenied);
+      }
       const tid = newId();
       const names = {}, icons = {};
       for (const p of online) { names[p.pid] = p.name; if (p.icon) icons[p.pid] = p.icon; }
@@ -1114,7 +1130,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
       if (S.db) S.db.close();
       const fk = await N.familyKey(S.pass);
       S.key = await N.cardKey(S.pass);
-      S.cache = {};
+      S.cache = {}; S.toTries = {}; S.dealTried = {};
       const db = new N.DbClient(url, fk + '/poker');
       S.db = db; S.conn = 'connecting';
       db.listen(onTree, (st) => {
@@ -1174,10 +1190,10 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
   }
 
   // ======== 誰が書いてもよい記録（配札・時間切れ） ========
-  let dutyBusy = false;
+  let dutyBusy = false, dutyPauseUntil = 0;
   async function runDuty() {
     const { table, st } = S.view;
-    if (!S.db || !table || !st || dutyBusy) return;
+    if (!S.db || !table || !st || dutyBusy || Date.now() < dutyPauseUntil) return;
     const d = N.duty(table, st, serverNow());
     if (!d) return;
     dutyBusy = true;
@@ -1185,16 +1201,19 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
       if (d.kind === 'deal') {
         const k = table.id + ':' + d.h;
         if ((S.dealTried[k] || 0) >= 3) return;
-        S.dealTried[k] = (S.dealTried[k] || 0) + 1;
         await N.Actions.deal(S.db, table.id, d.h, st.n, S.key, S.me);
+        S.dealTried[k] = (S.dealTried[k] || 0) + 1; // 書けた・先に書かれた（通信エラーは数えない）
       } else {
         const k = table.id + ':' + d.h + ':' + d.deadline;
-        if ((S.toTries[k] || 0) >= 3) return; // 同じ手番で3回まで（時計のずれで早すぎた等）
-        S.toTries[k] = (S.toTries[k] || 0) + 1;
-        if (S.toTries[k] > 1) heartbeat(); // 時計を合わせ直す
+        if ((S.toTries[k] || 0) >= 3) return; // 書けたのに無視された（時計のずれで早すぎた）のは同じ手番で3回まで
+        if (S.toTries[k]) heartbeat(); // 時計を合わせ直す
         await N.Actions.act(S.db, table.id, d.h, d.i, { p: S.me, k: 'to', f: d.f });
+        S.toTries[k] = (S.toTries[k] || 0) + 1;
       }
-    } catch (e) { console.error(e); } finally { dutyBusy = false; }
+    } catch (e) {
+      console.warn('配札・時間切れの書き込みに失敗。4秒後にもう一度', e);
+      dutyPauseUntil = Date.now() + 4000;
+    } finally { dutyBusy = false; }
   }
   setInterval(() => { runDuty(); if (S.tick) S.tick(); }, 500);
 
@@ -1214,7 +1233,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
       const startBtn = h('button', { class: 'primary', onclick: () => act(async () => {
         const online = N.onlinePlayers(S.tree, Date.now(), S.offset);
         if (!online.some((p) => p.pid === S.me)) online.push({ pid: S.me, name: S.name, icon: S.icon });
-        const r = await N.Actions.start(S.db, S.tree, online, settings(), S.key, S.me);
+        const r = await N.Actions.start(S.db, S.tree, online, settings(), S.key, S.me, serverNow());
         if (r === false) toast('ほかの人が先に始めました');
       }) }, 'はじめる');
       const ranksBox = h('div');
@@ -1265,7 +1284,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
   const iconOf = (table, p) => (table.meta.icons[p] || null);
   function statusOf(st, i) {
     const H = st.hand;
-    if (H && !H.inHand[i]) return '脱落';
+    if ((H && !H.inHand[i]) || ((!H || H.done) && st.stacks[i] === 0)) return '脱落';
     if (H && H.folded[i]) return 'フォールド';
     if (H && H.allin[i]) return 'オールイン';
     if (st.away[i]) return '休み';
@@ -1283,7 +1302,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
         return null;
       }
       const felt = h('div', { class: 'felt' });
-      const level = H ? H.level : 0;
+      const level = Math.floor(st.handNo / table.meta.every); // 配札待ちなら次のハンドの値
       const bl = E.blindsAt(level, table.meta.chips);
       const nextUp = table.meta.every - ((st.handNo) % table.meta.every);
       put(felt, h('div', { class: 'info' },
@@ -1343,7 +1362,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
       }
       const waitLine = h('div', { class: 'wait' });
       put(felt, waitLine);
-      if (res) put(felt, resultBox(table, st, res));
+      if (res) put(felt, resultBox(table, st, res, H));
       put(root, felt);
       if (mySeat < 0) put(root, h('p', { class: 'note', text: '観戦中です（途中からは参加できません。次のゲームから一緒に遊べます）。' }));
       put(root, ranksCard(),
@@ -1376,14 +1395,15 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
     if (H.bbSeat === i) return h('span', { class: 'mk', text: 'BB' });
     return null;
   }
-  function resultBox(table, st, res) {
+  function resultBox(table, st, res, H) {
     const box = h('div', { class: 'resbox' });
     const players = table.meta.players;
-    for (const pp of res.pots) {
-      if (pp.returned) continue;
-      const names = pp.winners.map((w) => nameOf(table, players[w]) + 'さん').join('と');
-      const why = res.showdown ? '（' + res.shown[pp.winners[0]].name + '）' : '（ほかの人がフォールド）';
-      put(box, h('div', { class: 'w', text: names + 'の勝ち ' + why + ' +' + fmt(pp.amount) }));
+    // 勝った人（返却だけの人は除く）ごとに、増えたチップ（取った額 − 出した額）
+    const winners = [...new Set(res.pots.filter((pp) => !pp.returned).flatMap((pp) => pp.winners))];
+    for (const w of winners) {
+      const why = res.showdown ? '（' + res.shown[w].name + '）' : '（ほかの人がフォールド）';
+      const gain = res.won[w] - H.total[w];
+      put(box, h('div', { class: 'w', text: nameOf(table, players[w]) + 'さんの勝ち ' + why + (gain > 0 ? ' +' + fmt(gain) : '') }));
     }
     if (res.showdown) {
       for (const k of Object.keys(res.shown)) {
@@ -1402,14 +1422,23 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
     }) }, 'ゲームを中止してロビーに戻す');
   }
 
+  /** 場面の印（ハンド番号・記録の数・手番の開始時刻）。ボタンを作ったときと押したときで違えば書かない */
+  const sceneOf = (view) => { const t = view.table, H = view.st && view.st.hand; return t && H ? t.id + ':' + H.no + ':' + t.hands[H.no].acts.length + ':' + H.turnStart : ''; };
   /** 自分の記録を、いまのハンドの末尾に書く（番号を取り合って負けたら、まだ有効ならもう一度） */
-  async function writeMine(a, tries) {
+  async function writeMine(a, tries, scene) {
     const { table, st } = S.view;
     if (!table || !st) return;
+    const mySeat = table.meta.players.indexOf(S.me);
+    if (a.k !== 'back') {
+      if (scene && scene !== sceneOf(S.view)) { toast('状況が変わりました。もう一度選んでください'); S.screenKey = ''; render(); return; }
+      if (!st.hand || st.hand.done || st.hand.toAct !== mySeat) { toast('いまはあなたの番ではありません'); return; }
+    }
     const hNo = table.hands.length - 1;
     if (hNo < 0) return;
     const ok = await N.Actions.act(S.db, table.id, hNo, table.hands[hNo].acts.length, Object.assign({ p: S.me }, a));
-    if (!ok && (tries || 0) < 2) S.retry = { a, tries: (tries || 0) + 1, h: hNo, turn: st.hand && st.hand.turnStart };
+    if (ok) return;
+    if ((tries || 0) < 2) { S.retry = { a, tries: (tries || 0) + 1, h: hNo, turn: st.hand && st.hand.turnStart }; recompute(); }
+    else toast('書き込みが混み合っています。もう一度押してください', true);
   }
   function retryPending() {
     const r = S.retry; if (!r) return;
@@ -1419,7 +1448,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
     if (!st || !st.hand) return;
     if (r.a.k === 'back') { if (st.away[mySeat]) writeMine(r.a, r.tries).catch(fail); return; }
     // まだ自分の番で、同じ手番のままならもう一度（違っていたら押し直してもらう）
-    if (st.hand.no === r.h && !st.hand.done && st.hand.toAct === mySeat && st.hand.turnStart === r.turn) writeMine(r.a, r.tries).catch(fail);
+    if (st.hand.no === r.h && !st.hand.done && st.hand.toAct === mySeat && st.hand.turnStart === r.turn) writeMine(r.a, r.tries, sceneOf(S.view)).catch(fail);
     else toast('状況が変わりました。もう一度選んでください');
   }
 
@@ -1427,13 +1456,14 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
     const o = E.options(st, seat);
     const H = st.hand;
     const box = h('div', { class: 'acts' });
+    const scene = sceneOf(S.view);
     const k = H.no + ':' + table.hands[H.no].acts.length;
     if (S.raise.k !== k) S.raise = { k, to: o.minTo };
     const clamp = (x) => Math.max(o.minTo, Math.min(o.maxTo, Math.round(x / H.sb) * H.sb));
     const setTo = (x) => { S.raise.to = clamp(x); S.screenKey = ''; render(); };
     put(box, h('div', { class: 'row' },
-      h('button', { class: 'f', onclick: () => act(() => writeMine({ k: 'f' })) }, 'フォールド'),
-      h('button', { class: 'c', onclick: () => act(() => writeMine({ k: 'c' })) }, o.canCheck ? 'チェック' : o.toCall >= st.stacks[seat] ? 'オールイン ' + fmt(o.toCall) : 'コール ' + fmt(o.toCall))));
+      h('button', { class: 'f', onclick: () => act(() => writeMine({ k: 'f' }, 0, scene)) }, 'フォールド'),
+      h('button', { class: 'c', onclick: () => act(() => writeMine({ k: 'c' }, 0, scene)) }, o.canCheck ? 'チェック' : o.toCall >= st.stacks[seat] ? 'オールイン ' + fmt(o.toCall) : 'コール ' + fmt(o.toCall))));
     if (o.canRaise) {
       const to = S.raise.to;
       const potAfterCall = o.pot + o.toCall;
@@ -1451,7 +1481,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
           h('button', { onclick: () => setTo(o.maxTo) }, 'オールイン'))),
         h('button', { class: 'r', onclick: () => act(() => {
           if (allin && !confirm('オールイン（' + fmt(o.maxTo) + '）します。いいですか？')) return null;
-          return writeMine({ k: 'r', v: to });
+          return writeMine({ k: 'r', v: to }, 0, scene);
         }) }, allin ? 'オールイン ' + fmt(o.maxTo) : fmt(to) + ' に' + word));
     }
     return box;

@@ -174,9 +174,10 @@ test('画面: 3人で 参加→設定→開始→行動→結果→ここで終�
     // もう一度始めて、中止ボタンで戻る
     btn(users[0], /3人ではじめる/).fire('click');
     await until(() => users.every((u) => has(u, /ポット/)), '2回目');
+    const tid2 = poker().current;
     btn(users[1], /ゲームを中止/).fire('click');
     await until(() => users.every((u) => btn(u, /3人ではじめる/)), '中止でロビー');
-    await until(() => !poker().current && !poker().tables, '中止したテーブルは消える');
+    await until(() => !poker().current && !(poker().tables && poker().tables[tid2]), '中止したテーブルは消える');
   } finally {
     process.off('unhandledRejection', onUnhandled);
     users.forEach((u) => u.stop());

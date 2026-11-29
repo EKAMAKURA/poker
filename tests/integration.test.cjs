@@ -47,24 +47,25 @@ async function clearAll(cs) {
   const t = serverPoker();
   if (t && t.current) await N.Actions.abort(cs[0].db, t.current);
   await waitFor(() => cs.every((c) => !c.db.tree || !c.db.tree.current), 'ロビー');
+  for (const c of cs) await c.db.remove('presence/' + c.pid); // 次の試験のオンライン人数に混ざらないように
 }
 
-test('3台で数ハンド: 全端末が同じ状態を計算し、時間切れ・配札は誰が書いてもよい', async () => {
-  const cs = [client('pa', 'はは'), client('pb', 'ちち'), client('pc', 'むすめ')];
+for (const nPlayers of [2, 3, 5]) test(nPlayers + '台で数ハンド: 全端末が同じ状態を計算し、時間切れ・配札は誰が書いてもよい', async () => {
+  const cs = ['pa', 'pb', 'pc', 'pd', 'pe'].slice(0, nPlayers).map((p, k) => client(p, '人' + k));
   try {
     const tid = await startTable(cs, { chips: 1000, every: 5, limit: 30 });
     let seed = 7;
     const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x80000000; };
-    let hands = 0, timeouts = 0;
+    let hands = 0, timeouts = 0, over = false;
     for (let step = 0; step < 400 && hands < 12; step++) {
       NOW += 2000;
       const views = await Promise.all(cs.map((c) => N.derive(c.db.tree, key, c.cache)));
       // 全端末が同じ結果
       for (const v of views) assert.deepEqual(v.st.stacks, views[0].st.stacks, '端末間で一致');
       const { table, st } = views[0];
-      assert.equal(st.stacks.reduce((a, b) => a + b, 0) + (st.hand && !st.hand.done ? st.hand.total.reduce((a, b) => a + b, 0) : 0), 3000);
-      if (st.over) break;
+      assert.equal(st.stacks.reduce((a, b) => a + b, 0) + (st.hand && !st.hand.done ? st.hand.total.reduce((a, b) => a + b, 0) : 0), 1000 * nPlayers);
       hands = st.results.length;
+      if (st.over) { over = true; break; }
       // 休みになった人は（画面で「戻る」を押して）戻る。記録はいまのハンドの末尾へ
       const awayK = st.away.findIndex((x, k) => x && st.stacks[k] + (st.hand && !st.hand.done ? st.hand.total[k] : 0) > 0);
       if (awayK >= 0 && rnd() < 0.5) {
@@ -97,7 +98,7 @@ test('3台で数ハンド: 全端末が同じ状態を計算し、時間切れ�
       assert.equal(await N.Actions.act(me.db, tid, H.no, table.hands[H.no].acts.length, Object.assign({ p: me.pid }, a)), true);
       await synced(cs);
     }
-    assert.ok(hands >= 3, 'ハンドが進む: ' + hands);
+    assert.ok(hands >= 3 || (over && hands >= 1), 'ハンドが進む（または優勝が決まる）: ' + hands);
     void timeouts;
   } finally { await clearAll(cs); closeAll(cs); }
 });
@@ -184,4 +185,32 @@ test('時間切れ・配札の「書くべきもの」', () => {
   assert.equal(N.duty(table, st2, 5000 + N.PAUSE_SHOWDOWN).kind, 'deal');
   assert.equal(N.duty(table, Object.assign({}, st2, { allAway: true }), 1e9), null, '全員休みなら配らない');
   assert.equal(N.duty(Object.assign({}, table, { ended: { t: 1 } }), st2, 1e9), null);
+});
+
+test('開始の片付けは古いテーブルだけ（ほかの人が作っている途中のテーブルは消さない）', async () => {
+  const cs = [client('pa', 'はは'), client('pb', 'ちち')];
+  try {
+    for (const c of cs) await N.Actions.presence(c.db, c.pid, c.name);
+    await waitFor(() => cs.every((c) => c.db.ready), 'ready');
+    await cs[1].db.put('tables/fresh1/meta', { players: ['pa', 'pb'], names: { pa: 'はは' }, chips: 1000, every: 8, limit: 60, button0: 0, ver: E.ENGINE_VER, createdAt: N.SERVER_TIME });
+    const tid = await N.Actions.start(cs[0].db, serverPoker(), N.onlinePlayers(serverPoker(), NOW, 0), {}, key, 'pa', NOW);
+    assert.ok(tid);
+    assert.ok(serverPoker().tables.fresh1, '作ったばかりのテーブルは残す');
+    await cs[0].db.remove('tables/fresh1');
+  } finally { await clearAll(cs); closeAll(cs); }
+});
+
+test('ルール: meta の形・余計なキーは拒否', async () => {
+  const cs = [client('pa', 'はは')];
+  try {
+    const db = cs[0].db;
+    const good = { players: ['pa', 'pb'], names: { pa: 'はは' }, chips: 1000, every: 8, limit: 60, button0: 1, ver: 1, createdAt: N.SERVER_TIME };
+    await assert.rejects(db.put('tables/x1/meta', Object.assign({}, good, { button0: 7 })), N.DeniedError);
+    await assert.rejects(db.put('tables/x1/meta', Object.assign({}, good, { players: ['pa'] })), N.DeniedError);
+    await assert.rejects(db.put('tables/x1/meta', Object.assign({}, good, { createdAt: 5 })), N.DeniedError);
+    await assert.rejects(db.put('tables/x1/junk', { a: 1 }), N.DeniedError);
+    await assert.rejects(db.put('junk', 1), N.DeniedError);
+    await db.put('tables/x1/meta', good);
+    await db.remove('tables/x1');
+  } finally { closeAll(cs); }
 });
