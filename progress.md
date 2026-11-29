@@ -6,11 +6,13 @@
 ## 実行中
 - なし。
 
+- 公開済み https://ekamakura.github.io/poker/ （origin=EKAMAKURA/poker。公開物は site→main、ソース控えは main→source）。ホームにカード追加済み（ゲームhome c76fedc）。
+- 本物の Firebase でルール確認：正しい書き込み200、上書き・不正キー・時刻偽装・不正な種類・raise値なし・余計な項目・ended後の書き込みはすべて401。`.sv timestamp` と `now` の一致、`matches`/`$other` が通ることを確認。テストデータは削除済み。
+
 ## ブロック中（ユーザー待ち）
-- GitHub に `poker` リポジトリを作ってもらう（docs/02_setup.md A1）。
-- Firebase のルールを貼り替えてもらう（`poker.rules.json`、docs/02_setup.md B）。
+- 実機確認 D1〜D6（家族で遊んでもらう）。
 
 ## 次にやること
 1. （済）実装レビューの指摘を反映（spec §8）。見送り：勝者3人以上の端数の試験、画面試験の休み→戻る・2人・5人、SSE つなぎ直しの試験。
-2. 公開（.site worktree）→ ホーム（../ゲームhome）にカード追加。
+2. （済）公開・ホームにカード追加。
 3. 実機確認 D1〜D6。
