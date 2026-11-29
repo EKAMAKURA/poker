@@ -73,6 +73,8 @@ function walk(rules, parts) {
   return out;
 }
 let NOW = 0; // ルール評価中のサーバー時刻
+// ルールの $変数.matches(/re/)（Firebase の文字列メソッド）を JS で評価できるようにする（試験の中だけ）
+if (!String.prototype.matches) Object.defineProperty(String.prototype, 'matches', { value(re) { return re.test(String(this)); } });
 function canRead(rules, oldTree, parts) {
   return walk(rules, parts).some(({ node, vars, depth }) => isObj(node) && '.read' in node &&
     evalRule(node['.read'], { ...vars, now: NOW, root: new Snap(oldTree, []), data: new Snap(oldTree, parts.slice(0, depth)) }));
