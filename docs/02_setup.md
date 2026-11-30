@@ -12,8 +12,8 @@
 4. 以後の更新は `.\deploy.ps1 "変更の説明"`（verify が通ったときだけ送る）。
 
 ## B. Firebase のルール（ポーカーを足す）
-- ルールは「短歌＋ポーカー」を合わせたものを貼る。作り方：`node tools/make_rules.cjs <familyKey>` → `poker.rules.json`（Git に入れない）。
-- Firebase コンソール → Realtime Database → ルール に `poker.rules.json` の中身を全部貼って「公開」。
+- ルールは台帳（`../ゲーム仕様書/games.json`）の全ゲームを合わせたものを貼る。作り方：`node ../ゲーム仕様書/tools/make_rules.cjs <familyKey>` → `../ゲーム仕様書/firebase.rules.json`（Git に入れない）。
+- Firebase コンソール → Realtime Database → ルール に `firebase.rules.json` の中身を全部貼って「公開」。
 - **短歌の `?setup` が出すルールにはポーカーの部分が無い**。そちらを貼り直すとポーカーで「ルールにポーカーの部分がありません」と出る。そのときは B をやり直す。
 
 ## C. 遊び方

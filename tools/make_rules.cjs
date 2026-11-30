@@ -1,22 +1,12 @@
-// Firebase のルール（短歌＋ポーカー）を作る。出力を Firebase コンソールの「ルール」に貼る。
-// 使い方: node tools/make_rules.cjs <familyKey（f_ で始まる）>  → poker.rules.json（.gitignore 済み）
-// 短歌の ?setup が出すルールにはポーカーの部分が無い。貼り直すときは必ずこちらを使う。
-const fs = require('fs');
+// Firebase のルールは、台帳（../ゲーム仕様書/games.json）の全ゲーム分を共通の道具で作る。
+// このファイルは試験から使うための入り口。ルールを作るときは:
+//   node ../ゲーム仕様書/tools/make_rules.cjs <家族キー>  → ../ゲーム仕様書/firebase.rules.json
+// 短歌の ?setup が出すルールには他のゲームの部分が無い。貼り直すときは必ず共通の道具の出力を使う。
 const path = require('path');
-const TU = require(path.join(__dirname, '..', '..', 'ゲーム', 'src', 'core.js'));
-const N = require(path.join(__dirname, '..', 'src', 'net.js'));
-
-function combinedRules(fk) {
-  const r = JSON.parse(TU.rulesFor(fk));
-  r.rules[fk].poker = N.pokerRules(fk);
-  return r;
-}
-module.exports = { combinedRules };
+const shared = require(path.join(__dirname, '..', '..', 'ゲーム仕様書', 'tools', 'make_rules.cjs'));
+module.exports = { combinedRules: (fk) => shared.combinedRules(fk) };
 
 if (require.main === module) {
-  const fk = process.argv[2];
-  if (!/^f_[0-9a-f]{32}$/.test(fk || '')) { console.error('usage: node tools/make_rules.cjs f_xxxxxxxx…（32桁）'); process.exit(1); }
-  const out = path.join(__dirname, '..', 'poker.rules.json');
-  fs.writeFileSync(out, JSON.stringify(combinedRules(fk), null, 2));
-  console.log('wrote ' + out);
+  console.error('ルールは共通の道具で作ります: node ../ゲーム仕様書/tools/make_rules.cjs <家族キー>');
+  process.exit(1);
 }
