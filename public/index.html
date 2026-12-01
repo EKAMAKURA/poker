@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#1f5a3d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ホールデム">
-<title>家族ホールデム</title>
+<title>kamafamホールデム</title>
 <style>
 :root {
   --felt: #1f5a3d; --felt2: #174a32; --paper: #f4efe4; --card: #fffdf8; --ink: #2a2622; --sub: #6f675d; --line: #ddd3c2;
@@ -142,7 +142,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
 
 </script>
 <script>
-/* 家族ホールデム: カードと役判定 */
+/* kamafamホールデム: カードと役判定 */
 (function (root) {
   'use strict';
   // カードは 0〜51 の整数。rank = 2 + floor(c/4)（2〜14、14=A）、suit = c % 4
@@ -243,7 +243,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
 
 </script>
 <script>
-/* 家族ホールデム: 進行の再生（テーブル情報＋各ハンドの配札＋行動の記録 → 今の状態）
+/* kamafamホールデム: 進行の再生（テーブル情報＋各ハンドの配札＋行動の記録 → 今の状態）
  * 全端末が同じ記録から同じ結果を出すこと（決定性）が最重要。時計・乱数・端末の状態を使わない。 */
 (function (root) {
   'use strict';
@@ -569,7 +569,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
 
 </script>
 <script>
-/* 家族ホールデム: 通信・暗号・ルール・記録の読み書き
+/* kamafamホールデム: 通信・暗号・ルール・記録の読み書き
  * DbClient と木の操作は短歌ゲーム（../ゲーム/src/core.js, commit ec96eec）の写し */
 (function (root) {
   'use strict';
@@ -1058,7 +1058,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
   }
   function topBar() {
     return h('header', { class: 'top' },
-      h('div', { class: 'lt' }, homeLink(), h('h1', null, '家族', h('span', null, 'ホールデム'))),
+      h('div', { class: 'lt' }, homeLink(), h('h1', null, 'kamafam', h('span', null, 'ホールデム'))),
       S.name ? h('button', { class: 'link', onclick: () => { S.editing = true; S.screenKey = ''; render(); } }, iconEl(S.icon, 28)) : null);
   }
   function connText() {

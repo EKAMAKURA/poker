@@ -1,4 +1,4 @@
-# 仕様：家族ホールデム（仮称）v1
+# 仕様：kamafamホールデム（旧称 家族ホールデム。2026-12-01 改名）v1
 
 家族（2〜5人、全員 iPhone、別々の家から）でテキサスホールデム（ノーリミット）を遊ぶ単一 HTML。チップはゲーム内だけ（お金は賭けない）。
 公開先：`https://ekamakura.github.io/poker/`（リポジトリ EKAMAKURA/poker）。ホーム `https://ekamakura.github.io/` から入る。

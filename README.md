@@ -1,4 +1,4 @@
-# 家族ホールデム
+# kamafamホールデム
 
 家族（2〜5人・iPhone・別々の家）で遊ぶテキサスホールデム。単一 HTML＋Firebase RTDB（サーバーなし）。公開先 https://ekamakura.github.io/poker/ 。
 

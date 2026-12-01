@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#1f5a3d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ホールデム">
-<title>家族ホールデム</title>
+<title>kamafamホールデム</title>
 <style>
 :root {
   --felt: #1f5a3d; --felt2: #174a32; --paper: #f4efe4; --card: #fffdf8; --ink: #2a2622; --sub: #6f675d; --line: #ddd3c2;
@@ -238,7 +238,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
   }
   function topBar() {
     return h('header', { class: 'top' },
-      h('div', { class: 'lt' }, homeLink(), h('h1', null, '家族', h('span', null, 'ホールデム'))),
+      h('div', { class: 'lt' }, homeLink(), h('h1', null, 'kamafam', h('span', null, 'ホールデム'))),
       S.name ? h('button', { class: 'link', onclick: () => { S.editing = true; S.screenKey = ''; render(); } }, iconEl(S.icon, 28)) : null);
   }
   function connText() {

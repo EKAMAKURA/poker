@@ -1,4 +1,4 @@
-/* 家族ホールデム: カードと役判定 */
+/* kamafamホールデム: カードと役判定 */
 (function (root) {
   'use strict';
   // カードは 0〜51 の整数。rank = 2 + floor(c/4)（2〜14、14=A）、suit = c % 4

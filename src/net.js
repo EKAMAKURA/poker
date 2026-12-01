@@ -1,4 +1,4 @@
-/* 家族ホールデム: 通信・暗号・ルール・記録の読み書き
+/* kamafamホールデム: 通信・暗号・ルール・記録の読み書き
  * DbClient と木の操作は短歌ゲーム（../ゲーム/src/core.js, commit ec96eec）の写し */
 (function (root) {
   'use strict';
