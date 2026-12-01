@@ -44,7 +44,7 @@
   }
 
   // ---- Firebase ルール（{fk}/poker の部分）。短歌のルールと合わせて使う（tools/make_rules.cjs） ----
-  const CHIPS = [1000, 2000, 3000], EVERY = [5, 8, 12], LIMIT = [30, 60, 90];
+  const CHIPS = [1000, 2000, 3000], EVERY = [5, 8, 12], LIMIT = [30, 60, 90, 0]; // limit 0＝時間制限なし（仕様 §9）
   const KINDS = ['f', 'c', 'r', 'to', 'back'];
   function pokerRules(fk) {
     const P = fk + '/poker';
@@ -332,7 +332,7 @@
       return now >= due ? { kind: 'deal', h: st.handNo, due } : null;
     }
     const H = st.hand;
-    if (H && !H.done && H.toAct >= 0) {
+    if (H && !H.done && H.toAct >= 0 && table.meta.limit !== 0) { // 時間制限なしなら to を書かない
       const deadline = H.turnStart + table.meta.limit * 1000;
       if (now >= deadline + TO_GRACE) return { kind: 'to', h: H.no, i: table.hands[H.no].acts.length, f: st.pids[H.toAct], deadline };
     }

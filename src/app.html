@@ -131,7 +131,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
   'use strict';
   // ======== 設定 ========
   const DB_URL = 'https://kama-fam-games-default-rtdb.asia-southeast1.firebasedatabase.app';
-  const VERSION = 'v1.0.0';
+  const VERSION = 'v1.1.0';
   const HOME_URL = '/';
   // =====================
   const C = window.PKC, E = window.PKE, N = window.PKN;
@@ -233,7 +233,8 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
     return h('a', { class: 'home', href: HOME_URL, 'aria-label': 'ホームに戻る', title: 'ホームに戻る', onclick: (e) => {
       const v = S.view;
       const playing = v.table && v.st && !v.st.over && !v.table.ended && v.table.meta.players.indexOf(S.me) >= 0;
-      if (playing && !confirm('ゲームの途中です。ホームに戻りますか？（このページに戻れば続きから遊べます。持ち時間を過ぎると自動でチェック／フォールドになります）')) e.preventDefault();
+      const auto = v.table && v.table.meta.limit !== 0 ? '持ち時間を過ぎると自動でチェック／フォールドになります' : '時間制限なしなので、あなたの番ではみんなが待ちます';
+      if (playing && !confirm('ゲームの途中です。ホームに戻りますか？（このページに戻れば続きから遊べます。' + auto + '）')) e.preventDefault();
     } }, '🏠');
   }
   function topBar() {
@@ -400,6 +401,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
   // ======== ロビー ========
   const SET_LABEL = { chips: '初期チップ', every: 'ブラインドが上がる間隔', limit: '持ち時間' };
   const SET_UNIT = { chips: '', every: 'ハンドごと', limit: '秒' };
+  const setText = (k, v) => (k === 'limit' && v === 0 ? 'なし（ゆっくり）' : fmt(v) + SET_UNIT[k]); // limit 0＝時間制限なし（仕様 §9）
   function settings() { return N.cleanSettings(S.tree && S.tree.settings); }
   function renderLobby() {
     show('lobby', (root) => {
@@ -407,7 +409,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
       const segs = {};
       const setBox = h('div', { class: 'card' });
       for (const [k, vals] of [['chips', N.CHIPS], ['every', N.EVERY], ['limit', N.LIMIT]]) {
-        segs[k] = vals.map((v) => h('button', { onclick: () => act(() => N.Actions.patchSettings(S.db, S.tree && S.tree.settings, { [k]: v })) }, fmt(v) + SET_UNIT[k]));
+        segs[k] = vals.map((v) => h('button', { onclick: () => act(() => N.Actions.patchSettings(S.db, S.tree && S.tree.settings, { [k]: v })) }, setText(k, v)));
         put(setBox, h('div', { class: 'set' }, h('div', { text: SET_LABEL[k] }), h('div', { class: 'seg' }, segs[k])));
       }
       const startBtn = h('button', { class: 'primary', onclick: () => act(async () => {
@@ -473,6 +475,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
   function renderTable(table, st) {
     const mySeat = table.meta.players.indexOf(S.me);
     const H = st.hand;
+    const timed = table.meta.limit !== 0; // 時間制限なしなら残り時間の帯・秒を出さない（仕様 §9）
     // 画面の作り直しは、記録が変わったときだけ（時計の帯は tick で更新）
     const sig = [table.id, st.handNo, H ? H.no : -1, table.hands.map((x) => x.acts.length).join('.'), st.away.join(), S.raise.k + ':' + S.raise.to, S.showRanks, st.needDeal].join('|');
     show('table:' + sig, (root) => {
@@ -506,7 +509,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
           h('span', { class: 'st', text: status }),
           H && !H.done && H.bet[i] > 0 ? h('span', { class: 'bet', text: fmt(H.bet[i]) }) : null);
         if (res && res.shown[i]) put(seat, h('div', { class: 'board', style: 'margin:4px 0 0;gap:2px' }, cardEl(H.cards[2 * i], 'sm'), cardEl(H.cards[2 * i + 1], 'sm')), h('span', { class: 'st', text: res.shown[i].name }));
-        if (turn) { const bar = h('i'); put(seat, h('div', { class: 'tbar' }, bar)); bars.push(bar); }
+        if (turn && timed) { const bar = h('i'); put(seat, h('div', { class: 'tbar' }, bar)); bars.push(bar); }
         opps.append(seat);
       }
       put(felt, opps);
@@ -535,7 +538,7 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
         put(mine, h('div', { class: 'me' },
           h('b', { text: S.name }), h('div', { text: 'チップ ' + fmt(st.stacks[mySeat]) + (H && !H.done && H.bet[mySeat] > 0 ? '（賭け ' + fmt(H.bet[mySeat]) + '）' : '') }),
           myCards && !H.folded[mySeat] ? h('div', { class: 'hand', text: 'いま：' + C.handName(myCards.concat(visibleBoard)) }) : h('div', { class: 'hand', text: out ? '脱落しました（観戦中）' : H && H.folded[mySeat] ? 'フォールドしました' : '' })));
-        if (myTurn) { const bar = h('i'); put(mine, h('div', { class: 'tbar', style: 'position:absolute;left:8px;right:8px;bottom:4px' }, bar)); bars.push(bar); }
+        if (myTurn && timed) { const bar = h('i'); put(mine, h('div', { class: 'tbar', style: 'position:absolute;left:8px;right:8px;bottom:4px' }, bar)); bars.push(bar); }
         put(felt, mine);
         if (st.away[mySeat] && !out) put(felt, h('button', { class: 'primary', style: 'margin-top:10px', onclick: () => act(() => writeMine({ k: 'back' })) }, '休み中です。戻る'));
         else if (myTurn) put(felt, actionPanel(table, st, mySeat));
@@ -555,7 +558,9 @@ button.link { background: none; color: var(--sub); font-size: 14px; padding: 8px
       S.tick = () => {
         const now = serverNow();
         const H2 = S.view.st && S.view.st.hand;
-        if (H2 && !H2.done && H2.toAct >= 0) {
+        if (H2 && !H2.done && H2.toAct >= 0 && !timed) {
+          waitLine.textContent = (H2.toAct === mySeat ? 'あなた' : nameOf(table, table.meta.players[H2.toAct]) + 'さん') + 'の番（時間制限なし）';
+        } else if (H2 && !H2.done && H2.toAct >= 0) {
           const left = Math.max(0, H2.turnStart + table.meta.limit * 1000 - now);
           bars.forEach((b) => { b.style.width = (left / (table.meta.limit * 1000) * 100) + '%'; });
           const who = H2.toAct === mySeat ? 'あなた' : nameOf(table, table.meta.players[H2.toAct]) + 'さん';

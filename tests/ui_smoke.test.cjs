@@ -171,13 +171,25 @@ test('画面: 3人で 参加→設定→開始→行動→結果→ここで終�
     btn(users[1], /ロビーに戻る/).fire('click');
     await until(() => users.every((u) => btn(u, /3人ではじめる/)), 'ロビーに戻る');
 
-    // もう一度始めて、中止ボタンで戻る
+    // 持ち時間「なし（ゆっくり）」に切り替えて、もう一度始めて、中止ボタンで戻る（仕様 §9）
+    btn(users[1], /^なし（ゆっくり）$/).fire('click');
+    await until(() => users.every((u) => { const b = btn(u, /^なし（ゆっくり）$/); return b && b.classList.contains('on') && !btn(u, /^30秒$/).classList.contains('on'); }), '時間制限なしの共有');
+    assert.equal(poker().settings.limit, 0);
     btn(users[0], /3人ではじめる/).fire('click');
     await until(() => users.every((u) => has(u, /ポット/)), '2回目');
     const tid2 = poker().current;
+    assert.equal(poker().tables[tid2].meta.limit, 0, 'meta に時間制限なし');
+    await until(() => users.every((u) => has(u, /の番（時間制限なし）/)), '時間制限なしの表示');
+    assert.ok(users.every((u) => !has(u, /残り \d+ 秒/)), '残り秒を出さない');
+    assert.ok(users.every((u) => !u.appEl.all().some((e) => e.className === 'tbar')), '残り時間の帯を出さない');
+    noJunk(users, '時間制限なしのテーブル');
     btn(users[1], /ゲームを中止/).fire('click');
     await until(() => users.every((u) => btn(u, /3人ではじめる/)), '中止でロビー');
     await until(() => !poker().current && !(poker().tables && poker().tables[tid2]), '中止したテーブルは消える');
+    // 時間制限ありに戻せる
+    btn(users[2], /^60秒$/).fire('click');
+    await until(() => users.every((u) => { const b = btn(u, /^60秒$/); return b && b.classList.contains('on'); }), '時間制限ありに戻す');
+    assert.equal(poker().settings.limit, 60);
   } finally {
     process.off('unhandledRejection', onUnhandled);
     users.forEach((u) => u.stop());

@@ -214,3 +214,57 @@ test('ルール: meta の形・余計なキーは拒否', async () => {
     await db.remove('tables/x1');
   } finally { closeAll(cs); }
 });
+
+test('時間制限なし（limit 0、仕様 §9）: 当番は to を書かない・配札の間は今まで通り', () => {
+  const table = { meta: { limit: 0 }, hands: [{ acts: [] }], ended: null };
+  const st = { over: false, stopped: null, needDeal: false, hand: { no: 0, done: false, toAct: 1, turnStart: 1000 }, pids: ['pa', 'pb'], results: [] };
+  assert.equal(N.duty(table, st, 1000 + 99 * 3600e3), null, '99時間たっても時間切れを書かない');
+  const st2 = { over: false, stopped: null, needDeal: true, allAway: false, doneAt: 5000, handNo: 1, results: [{ showdown: false }] };
+  assert.equal(N.duty(table, st2, 5000 + N.PAUSE_FOLD - 1), null);
+  assert.equal(N.duty(table, st2, 5000 + N.PAUSE_FOLD).kind, 'deal', 'ハンドの間の自動の間は時間で進む');
+  const st3 = Object.assign({}, st2, { results: [{ showdown: true }] });
+  assert.equal(N.duty(table, st3, 5000 + N.PAUSE_SHOWDOWN - 1), null);
+  assert.equal(N.duty(table, st3, 5000 + N.PAUSE_SHOWDOWN).kind, 'deal');
+  assert.deepEqual(N.cleanSettings({ limit: 0 }), { chips: 1000, every: 8, limit: 0 });
+  assert.equal(N.cleanSettings({ limit: 45 }).limit, 60, '知らない値は既定');
+  assert.equal(N.cleanSettings({ limit: '0' }).limit, 60);
+  assert.equal(N.cleanSettings({}).limit, 60, '既定は 60 のまま');
+});
+
+test('ルール: 時間制限なし（limit 0）は通り、ほかの値は拒否。limit 0 で始めて to を書いても効かない・中止で戻れる', async () => {
+  const cs = [client('pa', 'はは'), client('pb', 'ちち')];
+  try {
+    const db = cs[0].db;
+    for (const bad of [45, -1, '0', 0.5, true]) {
+      await assert.rejects(db.put('settings', { chips: 1000, every: 8, limit: bad }), N.DeniedError, 'settings.limit ' + JSON.stringify(bad));
+    }
+    await db.put('settings', { chips: 1000, every: 8, limit: 60 });
+    await N.Actions.patchSettings(db, { chips: 1000, every: 8, limit: 60 }, { limit: 0 });
+    assert.deepEqual(serverPoker().settings, { chips: 1000, every: 8, limit: 0 });
+    await assert.rejects(db.patch('settings', { limit: 15 }), N.DeniedError);
+    const good = { players: ['pa', 'pb'], names: { pa: 'はは' }, chips: 1000, every: 8, limit: 0, button0: 1, ver: E.ENGINE_VER, createdAt: N.SERVER_TIME };
+    for (const bad of [45, -1, '0', null]) {
+      const m = Object.assign({}, good, { limit: bad }); if (bad === null) delete m.limit;
+      await assert.rejects(db.put('tables/x2/meta', m), N.DeniedError, 'meta.limit ' + JSON.stringify(bad));
+    }
+    await db.put('tables/x2/meta', good);
+    await db.remove('tables/x2');
+    await db.remove('settings'); // 後の試験に残さない
+    // limit 0 で始める
+    const tid = await startTable(cs, { chips: 1000, every: 8, limit: 0 });
+    let v = await N.derive(cs[0].db.tree, key, cs[0].cache);
+    assert.equal(v.table.meta.limit, 0);
+    assert.equal(v.table.meta.ver, E.ENGINE_VER);
+    const who = v.st.pids[v.st.hand.toAct];
+    assert.equal(N.duty(v.table, v.st, NOW + 99 * 3600e3), null, '当番は to を書かない');
+    NOW += 10 * 3600e3;
+    assert.equal(await N.Actions.act(cs[1].db, tid, 0, 0, { p: 'pb', k: 'to', f: who }), true, '記録は書ける（ルールは形だけ見る）');
+    await synced(cs);
+    v = await N.derive(cs[0].db.tree, key, cs[0].cache);
+    assert.equal(v.st.pids[v.st.hand.toAct], who, '10時間後の to は効かない');
+    assert.deepEqual(v.st.away, [false, false]);
+    // 抜けた人がいて止まっても、中止でロビーに戻れる
+    assert.equal(await N.Actions.abort(cs[1].db, tid), true);
+    await waitFor(() => !serverPoker().current && !serverPoker().tables, '中止でロビー');
+  } finally { await clearAll(cs); closeAll(cs); }
+});

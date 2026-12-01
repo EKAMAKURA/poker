@@ -323,3 +323,27 @@ test('終わったハンドに、次の配札より後の時刻で書かれた b
   assert.equal(ok.away[0], false);
   assert.equal(ok.hand.street, 0, 'A は休みでないので自分で行動する');
 });
+
+test('時間制限なし（limit 0、仕様 §9）: to は何時間後でも効かず休みにならない。何時間後の行動も有効。ふつうの設定は今まで通り', () => {
+  const h = deal(['As Ad', 'Kc Kd', '2c 7d'], '3h 8s 9c Jd 4h', 10000);
+  h.acts.push({ p: 'pb', k: 'to', f: 'pa', t: 10000 + 10 * 3600e3 });
+  let st = E.replay(meta(3, { limit: 0 }), [h]);
+  assert.equal(st.hand.toAct, 0, '10時間たっても to は効かない');
+  assert.deepEqual(st.away, [false, false, false], '休みにならない');
+  assert.deepEqual(st.hand.folded, [false, false, false]);
+  h.acts.push({ p: 'pa', k: 'c', t: 10000 + 20 * 3600e3 }, { p: 'pc', k: 'to', f: 'pb', t: 10000 + 30 * 3600e3 });
+  st = E.replay(meta(3, { limit: 0 }), [h]);
+  assert.equal(st.hand.toAct, 1, '20時間後のコールは有効、次の人の to も効かない');
+  assert.equal(st.hand.turnStart, 10000 + 20 * 3600e3, 'to は手番の時計も動かさない');
+  assert.equal(sum(st), 3000);
+  // 同じ記録を時間制限ありで再生すると、今まで通り to が効く
+  const timed = E.replay(meta(3, { limit: 60 }), [h]);
+  assert.equal(timed.away[0], true, '60秒なら最初の to で休み');
+  assert.equal(timed.hand.folded[0], true);
+  const h30 = deal(['As Ad', 'Kc Kd', '2c 7d'], '3h 8s 9c Jd 4h', 10000);
+  h30.acts.push({ p: 'pb', k: 'to', f: 'pa', t: 39999 });
+  assert.equal(E.replay(meta(3, { limit: 30 }), [h30]).away[0], false, '30秒: 締め切り前の to は無効（今まで通り）');
+  h30.acts.push({ p: 'pb', k: 'to', f: 'pa', t: 40000 });
+  assert.equal(E.replay(meta(3, { limit: 30 }), [h30]).away[0], true, '30秒: 締め切りちょうどの to は有効（今まで通り）');
+  assert.equal(E.ENGINE_VER, 2, '版を上げた');
+});

@@ -5,7 +5,7 @@
   const C = (typeof module !== 'undefined' && module.exports) ? require('./cards.js') : root.PKC;
 
   /** 再生ルールの版。変えたら上げる（違う版の端末はそのテーブルに書かない） */
-  const ENGINE_VER = 1;
+  const ENGINE_VER = 2; // 2: 時間制限なし（meta.limit === 0）（2026-12-01、仕様 §9）
 
   // ブラインド（初期チップ 1000 基準。倍率は chips/1000）
   const BLINDS = [[10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400], [300, 600], [500, 1000]];
@@ -52,7 +52,7 @@
   }
 
   /**
-   * meta: { players:[pid], chips, every, limit(秒), button0 }
+   * meta: { players:[pid], chips, every, limit(秒。0＝時間制限なし), button0 }
    * hands: [{ cards:[2n+5 枚]|null, t, acts:[{p,k,v,f,t}] }]（acts は番号順・欠番なし）
    *   cards が null（復号待ち）なら、そのハンドの手前で止める。不正な配札なら bad で止める
    */
@@ -60,7 +60,8 @@
     const pids = meta.players;
     const n = pids.length;
     const seatOf = (p) => pids.indexOf(p);
-    const limitMs = meta.limit * 1000;
+    const untimed = meta.limit === 0; // 時間制限なし（§9）: 締め切りが無く、to は効かない
+    const limitMs = untimed ? Infinity : meta.limit * 1000;
     const stacks = new Array(n).fill(meta.chips);
     const away = new Array(n).fill(false);
     const bustAt = new Array(n).fill(-1);   // 脱落したハンド番号
@@ -200,7 +201,7 @@
       const i = H.toAct;
       if (a.k === 'to') {
         // 対象が今の手番の人で、持ち時間を過ぎていれば有効
-        if (seatOf(a.f) !== i || typeof a.t !== 'number' || a.t < H.turnStart + limitMs) return;
+        if (untimed || seatOf(a.f) !== i || typeof a.t !== 'number' || a.t < H.turnStart + limitMs) return;
         away[i] = true;
         H.lastT = a.t; H.turnStart = a.t;
         autoMove(H, i);
